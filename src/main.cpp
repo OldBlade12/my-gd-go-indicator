@@ -442,10 +442,6 @@ class $modify(IndicatorPlayLayer, PlayLayer) {
 };
 
 class $modify(IndicatorPauseLayer, PauseLayer) {
-    struct Fields {
-        CCMenu* m_fallbackMenu = nullptr;
-    };
-
     void customSetup() {
         PauseLayer::customSetup();
         auto spr = CircleButtonSprite::createWithSpriteFrameName("GJ_infoIcon_001.png", 0.85f, CircleBaseColor::Green, CircleBaseSize::Small);
@@ -461,22 +457,11 @@ class $modify(IndicatorPauseLayer, PauseLayer) {
         if (auto rightMenu = this->getChildByID("right-button-menu")) {
             rightMenu->addChild(btn);
             rightMenu->updateLayout();
-        } else {
+        } else if (auto existingMenu = this->getChildByType<CCMenu>(0)) {
             auto win = CCDirector::sharedDirector()->getWinSize();
-            auto menu = CCMenu::create();
-            menu->setID("go-indicator-fallback-menu"_spr);
-            menu->setPosition({win.width - 36.f, win.height / 2.f - 40.f});
-            btn->setPosition({0.f, 0.f});
-            menu->addChild(btn);
-            this->addChild(menu, 10);
-            m_fields->m_fallbackMenu = menu;
-        }
-    }
-
-    void onHide(CCObject* sender) {
-        PauseLayer::onHide(sender);
-        if (m_fields->m_fallbackMenu) {
-            m_fields->m_fallbackMenu->setVisible(!m_fields->m_fallbackMenu->isVisible());
+            CCPoint localPos = existingMenu->convertToNodeSpace({win.width - 36.f, win.height / 2.f - 40.f});
+            btn->setPosition(localPos);
+            existingMenu->addChild(btn);
         }
     }
 

@@ -290,11 +290,11 @@ return nullptr;
 }
 };
 class $modify(IndicatorPlayLayer, PlayLayer) {
-bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
-if (!PlayLayer::init(level, useReplay, dontCreateObjects)) return false;
-refreshProgressBarIndicators(this);
-return true;
-}
+    bool init(GJGameLevel* level, bool dontCreateObjects) {
+        if (!PlayLayer::init(level, dontCreateObjects)) return false;
+        refreshProgressBarIndicators(this);
+        return true;
+    }
 void setupHasCompleted() {
 PlayLayer::setupHasCompleted();
 refreshProgressBarIndicators(this);

@@ -450,11 +450,11 @@ class $modify(IndicatorPauseLayer, PauseLayer) {
             return;
         }
 
-        // Ищем основное меню паузы (в котором 3 и более кнопок: Play, Restart, Exit), а не меню кнопки "глаз"
+        // Берём любое видимое при открытии паузы меню (меню кнопки "глаз" при открытии паузы скрыто)
         CCMenu* targetMenu = nullptr;
         for (CCNode* node : this->getChildrenExt()) {
             if (auto menu = typeinfo_cast<CCMenu*>(node)) {
-                if (menu->getChildrenCount() >= 3) {
+                if (menu->isVisible()) {
                     targetMenu = menu;
                     break;
                 }

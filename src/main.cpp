@@ -450,16 +450,9 @@ class $modify(IndicatorPauseLayer, PauseLayer) {
             return;
         }
 
-        // Берём любое видимое при открытии паузы меню (меню кнопки "глаз" при открытии паузы скрыто)
-        CCMenu* targetMenu = nullptr;
-        for (CCNode* node : this->getChildrenExt()) {
-            if (auto menu = typeinfo_cast<CCMenu*>(node)) {
-                if (menu->isVisible()) {
-                    targetMenu = menu;
-                    break;
-                }
-            }
-        }
+        // Берём второе меню в PauseLayer (первое — это меню скрытия интерфейса)
+        CCMenu* targetMenu = this->getChildByType<CCMenu>(1);
+        if (!targetMenu) targetMenu = this->getChildByType<CCMenu>(0);
 
         if (targetMenu) {
             auto win = CCDirector::sharedDirector()->getWinSize();

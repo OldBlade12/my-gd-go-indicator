@@ -1,0 +1,11 @@
+{
+	"geode": "6.1.0",
+	"gd": {
+		"win": "2.2091"
+	},
+	"id": "custom.go-indicator",
+	"name": "Go! Indicator 2.209",
+	"version": "v1.1.3",
+	"developer": "CustomDev",
+	"description": "Настраиваемые индикаторы процентов на прогресс-баре уровня"
+}

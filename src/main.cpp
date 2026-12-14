@@ -5,14 +5,15 @@
 #include <Geode/ui/ScrollLayer.hpp>
 #include <algorithm>
 #include <vector>
+#include <cmath>
 
 using namespace geode::prelude;
 
 struct IndicatorItem {
     float percent = 50.f;
     std::string text = "Go!";
-    ccColor3B color = {255, 255, 255};
     float scale = 1.0f;
+    int fontIdx = 0;
     bool enabled = true;
 };
 
@@ -29,18 +30,13 @@ struct matjson::Serialize<IndicatorItem> {
         it.percent = static_cast<float>(v["p"].asDouble().unwrapOr(50.0));
         it.text = v["t"].asString().unwrapOr("Go!");
         it.scale = static_cast<float>(v["s"].asDouble().unwrapOr(1.0));
+        it.fontIdx = static_cast<int>(v["f"].asInt().unwrapOr(0));
         it.enabled = v["e"].asBool().unwrapOr(true);
-        it.color = {
-            static_cast<GLubyte>(v["r"].asInt().unwrapOr(255)),
-            static_cast<GLubyte>(v["g"].asInt().unwrapOr(255)),
-            static_cast<GLubyte>(v["b"].asInt().unwrapOr(255))
-        };
         return Ok(it);
     }
     static matjson::Value toJson(IndicatorItem const& it) {
         return matjson::makeObject({
-            {"p", it.percent}, {"t", it.text}, {"s", it.scale}, {"e", it.enabled},
-            {"r", it.color.r}, {"g", it.color.g}, {"b", it.color.b}
+            {"p", it.percent}, {"t", it.text}, {"s", it.scale}, {"f", it.fontIdx}, {"e", it.enabled}
         });
     }
 };
@@ -59,6 +55,10 @@ struct matjson::Serialize<LevelIndicators> {
             {"en", d.globalEnabled}, {"us", d.universalScale}, {"items", d.items}
         });
     }
+};
+
+static const std::vector<const char*> FONTS = {
+    "bigFont.fnt", "goldFont.fnt", "chatFont.fnt"
 };
 
 std::string getLevelKey(GJGameLevel* lvl) {
@@ -94,6 +94,10 @@ void refreshProgressBarIndicators(PlayLayer* pl) {
     if (!data.globalEnabled || data.items.empty()) return;
 
     CCSize sz = bar->getContentSize();
+    // Внутренняя ширина и высота полоски (с учетом рамки 2px по краям, как в оригинале)
+    float innerW = std::max(10.f, sz.width - 4.f);
+    float innerH = std::max(4.f, sz.height - 4.f);
+
     auto box = CCNode::create();
     box->setID("go-ind-box"_spr);
     box->setContentSize(sz);
@@ -101,47 +105,57 @@ void refreshProgressBarIndicators(PlayLayer* pl) {
 
     for (const auto& it : data.items) {
         if (!it.enabled) continue;
-        float x = sz.width * (std::clamp(it.percent, 0.f, 100.f) / 100.f);
-        float finalScale = 0.35f * it.scale * data.universalScale;
+        float pct = std::clamp(it.percent, 0.f, 100.f) / 100.f;
+        float x = 2.f + innerW * pct;
+
+        const char* fontName = FONTS[std::clamp(it.fontIdx, 0, static_cast<int>(FONTS.size()) - 1)];
+        float baseScale = (it.fontIdx == 2) ? 0.55f : 0.32f;
+        float finalScale = std::clamp(baseScale * it.scale * data.universalScale, 0.08f, 2.5f);
 
         auto node = CCNode::create();
         node->setPosition({x, sz.height / 2.f});
 
-        // Вертикальная отметка на полоске
-        auto tick = CCLayerColor::create({it.color.r, it.color.g, it.color.b, 220}, 1.5f, sz.height + 2.f);
+        // Чёрная обводка вертикальной риски (ровно под внутреннюю высоту прогресс-бара)
+        auto tickBorder = CCLayerColor::create({0, 0, 0, 200}, 3.f, innerH);
+        tickBorder->ignoreAnchorPointForPosition(false);
+        tickBorder->setAnchorPoint({0.5f, 0.5f});
+        node->addChild(tickBorder, 1);
+
+        // Белая вертикальная риска строго по размеру полоски
+        auto tick = CCLayerColor::create({255, 255, 255, 240}, 1.5f, innerH);
         tick->ignoreAnchorPointForPosition(false);
         tick->setAnchorPoint({0.5f, 0.5f});
-        node->addChild(tick);
+        node->addChild(tick, 2);
 
-        // Тень текста (как в оригинале на втором скриншоте)
-        auto shadow = CCLabelBMFont::create(it.text.c_str(), "bigFont.fnt");
+        // Безопасная обрезка текста, чтобы длинная строка не ломала рендер
+        std::string safeText = it.text.substr(0, 24);
+
+        auto shadow = CCLabelBMFont::create(safeText.c_str(), fontName);
         shadow->setScale(finalScale);
         shadow->setColor({0, 0, 0});
-        shadow->setOpacity(180);
+        shadow->setOpacity(190);
         shadow->setPosition({0.8f, -0.8f});
-        node->addChild(shadow);
+        node->addChild(shadow, 3);
 
-        // Основной текст прямо на полоске прогресс-бара
-        auto lbl = CCLabelBMFont::create(it.text.c_str(), "bigFont.fnt");
+        auto lbl = CCLabelBMFont::create(safeText.c_str(), fontName);
         lbl->setScale(finalScale);
-        lbl->setColor(it.color);
+        lbl->setColor({255, 255, 255});
         lbl->setPosition({0.f, 0.f});
-        node->addChild(lbl);
+        node->addChild(lbl, 4);
 
         box->addChild(node);
     }
     bar->addChild(box, 20);
 }
-
-static const std::vector<ccColor3B> COLORS = {
-    {255, 255, 255}, {0, 255, 80}, {0, 220, 255}, {255, 220, 0}, {255, 70, 70}, {210, 90, 255}
-};
 class ProgressIndicatorsPopup : public geode::Popup {
 protected:
     GJGameLevel* m_level = nullptr;
     LevelIndicators m_data;
     ScrollLayer* m_scroll = nullptr;
     CCLabelBMFont* m_uScaleLbl = nullptr;
+    std::vector<TextInput*> m_pctInputs;
+    std::vector<Slider*> m_sliders;
+    bool m_updatingUI = false;
 
     bool init(GJGameLevel* level) {
         if (!Popup::init(450.f, 265.f)) return false;
@@ -149,11 +163,10 @@ protected:
         m_data = loadLevelData(level);
         this->setTitle("Progress Indicators");
 
-        // Сдвигаем окно немного влево, чтобы справа встала панель Enabled / Add / Universal Scale
+        // Смещаем основное окно влево, чтобы справа встала колонка Enabled / Add / Universal Scale
         m_mainLayer->setPositionX(m_mainLayer->getPositionX() - 48.f);
         auto win = m_mainLayer->getContentSize();
 
-        // Тёмно-коричневая подложка списка (как на втором скриншоте)
         auto listBg = CCLayerColor::create({65, 35, 15, 255}, 416.f, 205.f);
         listBg->ignoreAnchorPointForPosition(false);
         listBg->setAnchorPoint({0.5f, 0.5f});
@@ -166,7 +179,6 @@ protected:
         m_scroll->setPosition({win.width / 2.f, win.height / 2.f - 14.f});
         m_mainLayer->addChild(m_scroll, 2);
 
-        // Правая колонка управления снаружи окна (Enabled, Add, Universal Scale)
         float rightX = win.width + 52.f;
 
         auto enToggle = CCMenuItemToggler::createWithStandardSprites(this, menu_selector(ProgressIndicatorsPopup::onGlobalToggle), 0.8f);
@@ -213,7 +225,10 @@ protected:
     }
 
     void rebuildList() {
+        m_pctInputs.clear();
+        m_sliders.clear();
         m_scroll->m_contentLayer->removeAllChildren();
+
         float rowH = 54.f;
         float totalH = std::max(205.f, rowH * m_data.items.size());
         m_scroll->m_contentLayer->setContentSize({416.f, totalH});
@@ -222,7 +237,6 @@ protected:
             auto& it = m_data.items[i];
             float y = totalH - (i * rowH) - (rowH / 2.f);
 
-            // Синяя карточка строки (как на втором скриншоте)
             auto card = extension::CCScale9Sprite::create("GJ_square02.png");
             card->setContentSize({404.f, 48.f});
             card->setPosition({208.f, y});
@@ -232,7 +246,7 @@ protected:
             rowMenu->setPosition({0.f, 0.f});
             card->addChild(rowMenu, 5);
 
-            // 1. Красный крестик удаления слева
+            // 1. Красный крестик слева
             auto delSpr = CCSprite::createWithSpriteFrameName("GJ_deleteIcon_001.png");
             delSpr->setScale(0.75f);
             auto delBtn = CCMenuItemSpriteExtra::create(delSpr, this, menu_selector(ProgressIndicatorsPopup::onDel));
@@ -240,30 +254,36 @@ protected:
             delBtn->setPosition({20.f, 24.f});
             rowMenu->addChild(delBtn);
 
-            // 2. Иконка кубка + поле процента + ползунок
+            // 2. Иконка кубка + поле процента + ползунок (строго без пересоздания при перетаскивании!)
             auto cup = CCSprite::createWithSpriteFrameName("GJ_achImage_001.png");
             cup->setScale(0.45f);
-            cup->setPosition({48.f, 31.f});
+            cup->setPosition({48.f, 32.f});
             card->addChild(cup);
 
-            auto pctInput = TextInput::create(54.f, "50.00");
+            auto pctInput = TextInput::create(56.f, "50.00");
             pctInput->setFilter("0123456789.");
+            pctInput->setMaxCharCount(6);
             pctInput->setString(fmt::format("{:.2f}", it.percent));
             pctInput->setScale(0.75f);
             pctInput->setPosition({92.f, 32.f});
             pctInput->setCallback([this, i](const std::string& str) {
-                if (i < m_data.items.size()) {
-                    m_data.items[i].percent = std::clamp(numFromString<float>(str).unwrapOr(50.f), 0.f, 100.f);
-                    sync();
+                if (m_updatingUI || i >= m_data.items.size()) return;
+                float val = std::clamp(numFromString<float>(str).unwrapOr(50.f), 0.f, 100.f);
+                m_data.items[i].percent = val;
+                if (i < m_sliders.size() && m_sliders[i]) {
+                    m_sliders[i]->setValue(val / 100.f);
                 }
+                sync();
             });
             card->addChild(pctInput);
+            m_pctInputs.push_back(pctInput);
 
             auto slider = Slider::create(this, menu_selector(ProgressIndicatorsPopup::onSlider), 0.45f);
             slider->setTag(static_cast<int>(i));
             slider->setValue(std::clamp(it.percent, 0.f, 100.f) / 100.f);
             slider->setPosition({82.f, 12.f});
             card->addChild(slider);
+            m_sliders.push_back(slider);
 
             // 3. Галочка активности метки
             auto itemToggle = CCMenuItemToggler::createWithStandardSprites(this, menu_selector(ProgressIndicatorsPopup::onItemToggle), 0.65f);
@@ -272,11 +292,12 @@ protected:
             itemToggle->setPosition({155.f, 24.f});
             rowMenu->addChild(itemToggle);
 
-            // 4. Поле ввода текста метки ("Go!")
-            auto txtInput = TextInput::create(105.f, "Go!");
+            // 4. Широкое поле ввода текста ("Go!") как на скриншоте
+            auto txtInput = TextInput::create(135.f, "Go!");
+            txtInput->setMaxCharCount(24);
             txtInput->setString(it.text);
-            txtInput->setScale(0.8f);
-            txtInput->setPosition({228.f, 24.f});
+            txtInput->setScale(0.82f);
+            txtInput->setPosition({242.f, 24.f});
             txtInput->setCallback([this, i](const std::string& str) {
                 if (i < m_data.items.size()) {
                     m_data.items[i].text = str.empty() ? "Go!" : str;
@@ -288,34 +309,32 @@ protected:
             // 5. Настройка Scale метки
             auto scTitle = CCLabelBMFont::create("Scale", "goldFont.fnt");
             scTitle->setScale(0.45f);
-            scTitle->setPosition({312.f, 33.f});
+            scTitle->setPosition({338.f, 33.f});
             card->addChild(scTitle);
 
             auto scVal = CCLabelBMFont::create(fmt::format("{:.2f}", it.scale).c_str(), "bigFont.fnt");
             scVal->setScale(0.32f);
-            scVal->setPosition({312.f, 15.f});
+            scVal->setPosition({338.f, 15.f});
             card->addChild(scVal);
 
             auto scMinus = CCMenuItemSpriteExtra::create(CCLabelBMFont::create("-", "bigFont.fnt"), this, menu_selector(ProgressIndicatorsPopup::onItemScaleDown));
             scMinus->setScale(0.45f);
             scMinus->setTag(static_cast<int>(i));
-            scMinus->setPosition({288.f, 15.f});
+            scMinus->setPosition({314.f, 15.f});
             rowMenu->addChild(scMinus);
 
             auto scPlus = CCMenuItemSpriteExtra::create(CCLabelBMFont::create("+", "bigFont.fnt"), this, menu_selector(ProgressIndicatorsPopup::onItemScaleUp));
             scPlus->setScale(0.45f);
             scPlus->setTag(static_cast<int>(i));
-            scPlus->setPosition({336.f, 15.f});
+            scPlus->setPosition({362.f, 15.f});
             rowMenu->addChild(scPlus);
 
-            // 6. Квадрат выбора цвета справа
-            auto colBg = CCLayerColor::create({it.color.r, it.color.g, it.color.b, 255}, 22.f, 22.f);
-            colBg->ignoreAnchorPointForPosition(false);
-            colBg->setAnchorPoint({0.5f, 0.5f});
-            auto colBtn = CCMenuItemSpriteExtra::create(colBg, this, menu_selector(ProgressIndicatorsPopup::onColor));
-            colBtn->setTag(static_cast<int>(i));
-            colBtn->setPosition({378.f, 24.f});
-            rowMenu->addChild(colBtn);
+            // 6. Кнопка шрифта "A" справа (как на скриншоте вместо цвета)
+            auto fontSpr = ButtonSprite::create("A", "bigFont.fnt", "GJ_button_04.png", 0.55f);
+            auto fontBtn = CCMenuItemSpriteExtra::create(fontSpr, this, menu_selector(ProgressIndicatorsPopup::onFont));
+            fontBtn->setTag(static_cast<int>(i));
+            fontBtn->setPosition({386.f, 24.f});
+            rowMenu->addChild(fontBtn);
         }
         m_scroll->moveToTop();
     }
@@ -326,7 +345,7 @@ protected:
     }
 
     void onAdd(CCObject*) {
-        m_data.items.push_back(IndicatorItem{50.f, "Go!", {255, 255, 255}, 1.0f, true});
+        m_data.items.push_back(IndicatorItem{50.f, "Go!", 1.0f, 0, true});
         sync();
         rebuildList();
     }
@@ -342,12 +361,18 @@ protected:
 
     void onSlider(CCObject* sender) {
         auto thumb = static_cast<SliderThumb*>(sender);
+        if (!thumb || !thumb->getParent() || !thumb->getParent()->getParent()) return;
         auto slider = static_cast<Slider*>(thumb->getParent()->getParent());
         int idx = slider->getTag();
         if (idx >= 0 && idx < static_cast<int>(m_data.items.size())) {
-            m_data.items[idx].percent = std::round(thumb->getValue() * 1000.f) / 10.f;
+            float val = std::clamp(std::round(thumb->getValue() * 1000.f) / 10.f, 0.f, 100.f);
+            m_data.items[idx].percent = val;
+            if (idx < static_cast<int>(m_pctInputs.size()) && m_pctInputs[idx]) {
+                m_updatingUI = true;
+                m_pctInputs[idx]->setString(fmt::format("{:.2f}", val));
+                m_updatingUI = false;
+            }
             sync();
-            rebuildList();
         }
     }
 
@@ -372,7 +397,7 @@ protected:
     void onItemScaleUp(CCObject* sender) {
         int idx = sender->getTag();
         if (idx >= 0 && idx < static_cast<int>(m_data.items.size())) {
-            m_data.items[idx].scale = std::min(5.0f, m_data.items[idx].scale + 0.1f);
+            m_data.items[idx].scale = std::min(3.0f, m_data.items[idx].scale + 0.1f);
             sync();
             rebuildList();
         }
@@ -385,23 +410,15 @@ protected:
     }
 
     void onUScaleUp(CCObject*) {
-        m_data.universalScale = std::min(5.0f, m_data.universalScale + 0.1f);
+        m_data.universalScale = std::min(3.0f, m_data.universalScale + 0.1f);
         m_uScaleLbl->setString(fmt::format("{:.2f}", m_data.universalScale).c_str());
         sync();
     }
 
-    void onColor(CCObject* sender) {
+    void onFont(CCObject* sender) {
         int idx = sender->getTag();
         if (idx >= 0 && idx < static_cast<int>(m_data.items.size())) {
-            auto cur = m_data.items[idx].color;
-            size_t next = 0;
-            for (size_t c = 0; c < COLORS.size(); ++c) {
-                if (COLORS[c].r == cur.r && COLORS[c].g == cur.g && COLORS[c].b == cur.b) {
-                    next = (c + 1) % COLORS.size();
-                    break;
-                }
-            }
-            m_data.items[idx].color = COLORS[next];
+            m_data.items[idx].fontIdx = (m_data.items[idx].fontIdx + 1) % static_cast<int>(FONTS.size());
             sync();
             rebuildList();
         }

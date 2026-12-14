@@ -62,13 +62,10 @@ CCNode* findProgressBar(PlayLayer* playLayer) {
     if (playLayer->m_progressBar) return playLayer->m_progressBar;
 
     CCSize winSize = CCDirector::sharedDirector()->getWinSize();
-    CCObject* obj = nullptr;
-    CCARRAY_FOREACH(playLayer->getChildren(), obj) {
-        if (auto node = typeinfo_cast<CCNode*>(obj)) {
-            CCSize sz = node->getContentSize();
-            if (sz.width > 200.f && sz.height > 4.f && sz.height < 25.f && node->getPositionY() > winSize.height * 0.8f) {
-                return node;
-            }
+    for (CCNode* node : playLayer->getChildrenExt()) {
+        CCSize sz = node->getContentSize();
+        if (sz.width > 200.f && sz.height > 4.f && sz.height < 25.f && node->getPositionY() > winSize.height * 0.8f) {
+            return node;
         }
     }
     return nullptr;

@@ -57,10 +57,27 @@ void saveIndicators(GJGameLevel* level, const std::vector<IndicatorItem>& items)
     Mod::get()->setSavedValue(getLevelKey(level), items);
 }
 
-void refreshProgressBarIndicators(PlayLayer* playLayer) {
-    if (!playLayer || !playLayer->m_progressBar) return;
+CCNode* findProgressBar(PlayLayer* playLayer) {
+    if (!playLayer) return nullptr;
+    if (playLayer->m_progressBar) return playLayer->m_progressBar;
 
-    auto bar = playLayer->m_progressBar;
+    CCSize winSize = CCDirector::sharedDirector()->getWinSize();
+    CCObject* obj = nullptr;
+    CCARRAY_FOREACH(playLayer->getChildren(), obj) {
+        if (auto node = typeinfo_cast<CCNode*>(obj)) {
+            CCSize sz = node->getContentSize();
+            if (sz.width > 200.f && sz.height > 4.f && sz.height < 25.f && node->getPositionY() > winSize.height * 0.8f) {
+                return node;
+            }
+        }
+    }
+    return nullptr;
+}
+
+void refreshProgressBarIndicators(PlayLayer* playLayer) {
+    auto bar = findProgressBar(playLayer);
+    if (!bar) return;
+
     if (auto oldContainer = bar->getChildByID("go-indicators-container"_spr)) {
         oldContainer->removeFromParent();
     }
@@ -103,7 +120,6 @@ void refreshProgressBarIndicators(PlayLayer* playLayer) {
 
     bar->addChild(container, 15);
 }
-
 static const std::vector<ccColor3B> PRESET_COLORS = {
     {0, 255, 80},
     {0, 220, 255},
@@ -112,7 +128,6 @@ static const std::vector<ccColor3B> PRESET_COLORS = {
     {210, 90, 255},
     {255, 255, 255}
 };
-
 class GoIndicatorListPopup : public geode::Popup {
 protected:
     GJGameLevel* m_level = nullptr;
@@ -230,7 +245,6 @@ protected:
                 m_scroll->m_contentLayer->addChild(row);
             }
         }
-
         m_scroll->moveToTop();
     }
 
@@ -247,21 +261,14 @@ protected:
         std::string txt = m_txtInput->getString();
         if (txt.empty()) txt = "Go!";
 
-        IndicatorItem item;
-        item.percent = pct;
-        item.text = txt;
-        item.color = PRESET_COLORS[m_colorIndex];
-        item.below = m_belowToggle->isToggled();
-
+        IndicatorItem item{pct, txt, PRESET_COLORS[m_colorIndex], m_belowToggle->isToggled()};
         m_items.push_back(item);
         std::sort(m_items.begin(), m_items.end(), [](const IndicatorItem& a, const IndicatorItem& b) {
             return a.percent < b.percent;
         });
 
         saveIndicators(m_level, m_items);
-        if (auto playLayer = PlayLayer::get()) {
-            refreshProgressBarIndicators(playLayer);
-        }
+        if (auto playLayer = PlayLayer::get()) refreshProgressBarIndicators(playLayer);
         rebuildList();
     }
 
@@ -270,9 +277,7 @@ protected:
         if (idx >= 0 && idx < static_cast<int>(m_items.size())) {
             m_items.erase(m_items.begin() + idx);
             saveIndicators(m_level, m_items);
-            if (auto playLayer = PlayLayer::get()) {
-                refreshProgressBarIndicators(playLayer);
-            }
+            if (auto playLayer = PlayLayer::get()) refreshProgressBarIndicators(playLayer);
             rebuildList();
         }
     }
@@ -285,46 +290,64 @@ public:
             return ret;
         }
         delete ret;
-
-return nullptr;
-}
+        return nullptr;
+    }
 };
+
 class $modify(IndicatorPlayLayer, PlayLayer) {
     bool init(GJGameLevel* level, bool dontCreateObjects) {
         if (!PlayLayer::init(level, dontCreateObjects)) return false;
         refreshProgressBarIndicators(this);
         return true;
     }
-void setupHasCompleted() {
-PlayLayer::setupHasCompleted();
-refreshProgressBarIndicators(this);
-}
+
+    void setupHasCompleted() {
+        PlayLayer::setupHasCompleted();
+        refreshProgressBarIndicators(this);
+    }
+
+    void resetLevel() {
+        PlayLayer::resetLevel();
+        refreshProgressBarIndicators(this);
+    }
 };
+
 class $modify(IndicatorPauseLayer, PauseLayer) {
-void customSetup() {
-PauseLayer::customSetup();
-auto spr = CircleButtonSprite::createWithSpriteFrameName(
-"GJ_infoIcon_001.png", 0.85f, CircleBaseColor::Green, CircleBaseSize::Small
-);
-if (auto icon = spr->getChildByType(0)) {
-icon->setVisible(false);
-}
-auto pctText = CCLabelBMFont::create("%", "bigFont.fnt");
-pctText->setScale(0.55f);
-pctText->setPosition(spr->getContentSize() / 2.f);
-spr->addChild(pctText, 5);
-auto btn = CCMenuItemSpriteExtra::create(
-spr, this, menu_selector(IndicatorPauseLayer::onOpenIndicators)
-);
-btn->setID("go-indicator-btn"_spr);
-if (auto rightMenu = this->getChildByID("right-button-menu")) {
-rightMenu->addChild(btn);
-rightMenu->updateLayout();
-}
-}
-void onOpenIndicators(CCObject*) {
-if (auto playLayer = PlayLayer::get()) {
-GoIndicatorListPopup::create(playLayer->m_level)->show();
-}
-}
+    void customSetup() {
+        PauseLayer::customSetup();
+
+        auto spr = CircleButtonSprite::createWithSpriteFrameName(
+            "GJ_infoIcon_001.png", 0.85f, CircleBaseColor::Green, CircleBaseSize::Small
+        );
+        if (auto icon = spr->getChildByType<CCSprite>(0)) icon->setVisible(false);
+
+        auto pctText = CCLabelBMFont::create("%", "bigFont.fnt");
+        pctText->setScale(0.55f);
+        pctText->setPosition(spr->getContentSize() / 2.f);
+        spr->addChild(pctText, 5);
+
+        auto btn = CCMenuItemSpriteExtra::create(
+            spr, this, menu_selector(IndicatorPauseLayer::onOpenIndicators)
+        );
+        btn->setID("go-indicator-btn"_spr);
+
+        if (auto rightMenu = this->getChildByID("right-button-menu")) {
+            rightMenu->addChild(btn);
+            rightMenu->updateLayout();
+        } else {
+            auto winSize = CCDirector::sharedDirector()->getWinSize();
+            auto menu = CCMenu::create();
+            menu->setID("go-indicator-fallback-menu"_spr);
+            menu->setPosition({winSize.width - 36.f, winSize.height / 2.f - 40.f});
+            btn->setPosition({0.f, 0.f});
+            menu->addChild(btn);
+            this->addChild(menu, 10);
+        }
+    }
+
+    void onOpenIndicators(CCObject*) {
+        if (auto playLayer = PlayLayer::get()) {
+            GoIndicatorListPopup::create(playLayer->m_level)->show();
+        }
+    }
 };

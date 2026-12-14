@@ -431,16 +431,6 @@ public:
     }
 };
 
-class $modify(IndicatorPlayLayer, PlayLayer) {
-    bool init(GJGameLevel* lvl, bool dontCreate) {
-        if (!PlayLayer::init(lvl, dontCreate)) return false;
-        refreshProgressBarIndicators(this);
-        return true;
-    }
-    void setupHasCompleted() { PlayLayer::setupHasCompleted(); refreshProgressBarIndicators(this); }
-    void resetLevel() { PlayLayer::resetLevel(); refreshProgressBarIndicators(this); }
-};
-
 class $modify(IndicatorPauseLayer, PauseLayer) {
     void customSetup() {
         PauseLayer::customSetup();
@@ -457,11 +447,25 @@ class $modify(IndicatorPauseLayer, PauseLayer) {
         if (auto rightMenu = this->getChildByID("right-button-menu")) {
             rightMenu->addChild(btn);
             rightMenu->updateLayout();
-        } else if (auto existingMenu = this->getChildByType<CCMenu>(0)) {
+            return;
+        }
+
+        // Ищем основное меню паузы (в котором 3 и более кнопок: Play, Restart, Exit), а не меню кнопки "глаз"
+        CCMenu* targetMenu = nullptr;
+        for (CCNode* node : this->getChildrenExt()) {
+            if (auto menu = typeinfo_cast<CCMenu*>(node)) {
+                if (menu->getChildrenCount() >= 3) {
+                    targetMenu = menu;
+                    break;
+                }
+            }
+        }
+
+        if (targetMenu) {
             auto win = CCDirector::sharedDirector()->getWinSize();
-            CCPoint localPos = existingMenu->convertToNodeSpace({win.width - 36.f, win.height / 2.f - 40.f});
+            CCPoint localPos = targetMenu->convertToNodeSpace({win.width - 36.f, win.height / 2.f - 40.f});
             btn->setPosition(localPos);
-            existingMenu->addChild(btn);
+            targetMenu->addChild(btn);
         }
     }
 

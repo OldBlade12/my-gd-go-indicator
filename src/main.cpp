@@ -94,7 +94,6 @@ void refreshProgressBarIndicators(PlayLayer* pl) {
     if (!data.globalEnabled || data.items.empty()) return;
 
     CCSize sz = bar->getContentSize();
-    // Внутренняя ширина и высота полоски (с учетом рамки 2px по краям, как в оригинале)
     float innerW = std::max(10.f, sz.width - 4.f);
     float innerH = std::max(4.f, sz.height - 4.f);
 
@@ -110,43 +109,43 @@ void refreshProgressBarIndicators(PlayLayer* pl) {
 
         const char* fontName = FONTS[std::clamp(it.fontIdx, 0, static_cast<int>(FONTS.size()) - 1)];
         float baseScale = (it.fontIdx == 2) ? 0.55f : 0.32f;
-        float finalScale = std::clamp(baseScale * it.scale * data.universalScale, 0.08f, 2.5f);
+        float finalScale = std::clamp(baseScale * it.scale * data.universalScale, 0.08f, 2.0f);
 
         auto node = CCNode::create();
         node->setPosition({x, sz.height / 2.f});
 
-        // Чёрная обводка вертикальной риски (ровно под внутреннюю высоту прогресс-бара)
-        auto tickBorder = CCLayerColor::create({0, 0, 0, 200}, 3.f, innerH);
+        // Чёрная обводка и белая риска строго внутри высоты прогресс-бара
+        auto tickBorder = CCLayerColor::create({0, 0, 0, 210}, 2.5f, innerH);
         tickBorder->ignoreAnchorPointForPosition(false);
         tickBorder->setAnchorPoint({0.5f, 0.5f});
         node->addChild(tickBorder, 1);
 
-        // Белая вертикальная риска строго по размеру полоски
-        auto tick = CCLayerColor::create({255, 255, 255, 240}, 1.5f, innerH);
+        auto tick = CCLayerColor::create({255, 255, 255, 245}, 1.2f, innerH);
         tick->ignoreAnchorPointForPosition(false);
         tick->setAnchorPoint({0.5f, 0.5f});
         node->addChild(tick, 2);
 
-        // Безопасная обрезка текста, чтобы длинная строка не ломала рендер
         std::string safeText = it.text.substr(0, 24);
+        float textY = -(sz.height / 2.f + 7.f * finalScale + 4.f);
 
         auto shadow = CCLabelBMFont::create(safeText.c_str(), fontName);
         shadow->setScale(finalScale);
         shadow->setColor({0, 0, 0});
         shadow->setOpacity(190);
-        shadow->setPosition({0.8f, -0.8f});
+        shadow->setPosition({0.7f, textY - 0.7f});
         node->addChild(shadow, 3);
 
         auto lbl = CCLabelBMFont::create(safeText.c_str(), fontName);
         lbl->setScale(finalScale);
         lbl->setColor({255, 255, 255});
-        lbl->setPosition({0.f, 0.f});
+        lbl->setPosition({0.f, textY});
         node->addChild(lbl, 4);
 
         box->addChild(node);
     }
     bar->addChild(box, 20);
 }
+
 class ProgressIndicatorsPopup : public geode::Popup {
 protected:
     GJGameLevel* m_level = nullptr;
@@ -163,7 +162,6 @@ protected:
         m_data = loadLevelData(level);
         this->setTitle("Progress Indicators");
 
-        // Смещаем основное окно влево, чтобы справа встала колонка Enabled / Add / Universal Scale
         m_mainLayer->setPositionX(m_mainLayer->getPositionX() - 48.f);
         auto win = m_mainLayer->getContentSize();
 
@@ -254,7 +252,7 @@ protected:
             delBtn->setPosition({20.f, 24.f});
             rowMenu->addChild(delBtn);
 
-            // 2. Иконка кубка + поле процента + ползунок (строго без пересоздания при перетаскивании!)
+            // 2. Кубок + процент + ползунок
             auto cup = CCSprite::createWithSpriteFrameName("GJ_achImage_001.png");
             cup->setScale(0.45f);
             cup->setPosition({48.f, 32.f});
@@ -292,7 +290,7 @@ protected:
             itemToggle->setPosition({155.f, 24.f});
             rowMenu->addChild(itemToggle);
 
-            // 4. Широкое поле ввода текста ("Go!") как на скриншоте
+            // 4. Широкое поле ввода текста ("Go!")
             auto txtInput = TextInput::create(135.f, "Go!");
             txtInput->setMaxCharCount(24);
             txtInput->setString(it.text);
@@ -329,7 +327,7 @@ protected:
             scPlus->setPosition({362.f, 15.f});
             rowMenu->addChild(scPlus);
 
-            // 6. Кнопка шрифта "A" справа (как на скриншоте вместо цвета)
+            // 6. Кнопка выбора шрифта "A" справа
             auto fontSpr = ButtonSprite::create("A", "bigFont.fnt", "GJ_button_04.png", 0.55f);
             auto fontBtn = CCMenuItemSpriteExtra::create(fontSpr, this, menu_selector(ProgressIndicatorsPopup::onFont));
             fontBtn->setTag(static_cast<int>(i));
@@ -427,10 +425,7 @@ protected:
 public:
     static ProgressIndicatorsPopup* create(GJGameLevel* lvl) {
         auto ret = new ProgressIndicatorsPopup();
-        if (ret && ret->init(lvl)) {
-            ret->autorelease();
-            return ret;
-        }
+        if (ret && ret->init(lvl)) { ret->autorelease(); return ret; }
         delete ret;
         return nullptr;
     }
@@ -442,17 +437,15 @@ class $modify(IndicatorPlayLayer, PlayLayer) {
         refreshProgressBarIndicators(this);
         return true;
     }
-    void setupHasCompleted() {
-        PlayLayer::setupHasCompleted();
-        refreshProgressBarIndicators(this);
-    }
-    void resetLevel() {
-        PlayLayer::resetLevel();
-        refreshProgressBarIndicators(this);
-    }
+    void setupHasCompleted() { PlayLayer::setupHasCompleted(); refreshProgressBarIndicators(this); }
+    void resetLevel() { PlayLayer::resetLevel(); refreshProgressBarIndicators(this); }
 };
 
 class $modify(IndicatorPauseLayer, PauseLayer) {
+    struct Fields {
+        CCMenu* m_fallbackMenu = nullptr;
+    };
+
     void customSetup() {
         PauseLayer::customSetup();
         auto spr = CircleButtonSprite::createWithSpriteFrameName("GJ_infoIcon_001.png", 0.85f, CircleBaseColor::Green, CircleBaseSize::Small);
@@ -463,18 +456,30 @@ class $modify(IndicatorPauseLayer, PauseLayer) {
         spr->addChild(pct, 5);
 
         auto btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(IndicatorPauseLayer::onOpen));
+        btn->setID("go-indicator-btn"_spr);
+
         if (auto rightMenu = this->getChildByID("right-button-menu")) {
             rightMenu->addChild(btn);
             rightMenu->updateLayout();
         } else {
             auto win = CCDirector::sharedDirector()->getWinSize();
             auto menu = CCMenu::create();
+            menu->setID("go-indicator-fallback-menu"_spr);
             menu->setPosition({win.width - 36.f, win.height / 2.f - 40.f});
             btn->setPosition({0.f, 0.f});
             menu->addChild(btn);
             this->addChild(menu, 10);
+            m_fields->m_fallbackMenu = menu;
         }
     }
+
+    void onHide(CCObject* sender) {
+        PauseLayer::onHide(sender);
+        if (m_fields->m_fallbackMenu) {
+            m_fields->m_fallbackMenu->setVisible(!m_fields->m_fallbackMenu->isVisible());
+        }
+    }
+
     void onOpen(CCObject*) {
         if (auto pl = PlayLayer::get()) ProgressIndicatorsPopup::create(pl->m_level)->show();
     }
